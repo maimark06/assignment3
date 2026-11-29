@@ -8,9 +8,10 @@ For query term t in document d:
     w(t, d) = tf_part * log10(N / df_t)
     score(d) = sum of w(t, d) over the query terms
 
-tf already includes occurrences inside important tags, so IMP_WEIGHT of 1
-counts each of those hits a second time. Document length is the raw token
-count from the build, not eff_tf, so IMP_WEIGHT can be tuned later.
+tf already includes occurrences inside important tags, so IMP_WEIGHT of 3
+counts each of those hits four times in total. Document length is the raw
+token count from the build, not eff_tf, so IMP_WEIGHT can be tuned without
+a rebuild.
 """
 
 import heapq
@@ -18,8 +19,9 @@ import math
 
 from .posting import Posting
 
-# An important-tag occurrence is already inside tf. Adding it again makes
-# that hit count twice.
+# An important-tag occurrence is already inside tf, so weight 3 makes that
+# hit count four times. Chosen with the 20-query evaluation: 4 and 5 pushed
+# heading-heavy pages (site maps, duplicate index pages) above control results.
 IMP_WEIGHT = 3
 
 # BM25-style saturation (K1) and length damping (B). B below 1 keeps a

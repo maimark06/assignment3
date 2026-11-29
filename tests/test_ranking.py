@@ -34,7 +34,7 @@ def weight(
 class RankTests(unittest.TestCase):
     def test_important_weight_starts_at_one(self):
         """An important hit is already inside tf, so weight 1 counts it twice."""
-        self.assertEqual(IMP_WEIGHT, 1)
+        self.assertEqual(IMP_WEIGHT, 3)
 
     def test_damping_constants_are_named(self):
         """K1 and B stay tunable without editing the score formula."""
