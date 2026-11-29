@@ -32,8 +32,8 @@ def weight(
 
 
 class RankTests(unittest.TestCase):
-    def test_important_weight_starts_at_one(self):
-        """An important hit is already inside tf, so weight 1 counts it twice."""
+    def test_important_weight_is_tuned_value(self):
+        """Weight 3 was chosen from the 20-query evaluation (1, 3, 4, 5 tested)."""
         self.assertEqual(IMP_WEIGHT, 3)
 
     def test_damping_constants_are_named(self):

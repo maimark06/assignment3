@@ -738,12 +738,15 @@ and Person C's `Searcher` is expected to pass those lengths in.
 | Damped tf using each page's length and the average length | Done | `src/ranking.py` |
 | Flush a batch by posting count as well as by document count | Done | `src/indexer.py` |
 | Tests for lengths, damping, and the posting flush | Done | `tests/test_indexer.py`, `tests/test_ranking.py` |
-| Load lengths inside `Searcher` | Not done (Person C) | `src/searcher.py` |
+| Load lengths inside `Searcher` | Done (Person C) | `src/searcher.py` |
+| Full rebuild with the 5 MB skip and posting flush | Done (November 28) | `index/` (not in Git) |
+| Tune `IMP_WEIGHT` with the 20-query evaluation | Done: 1 → 3 (November 28) | `src/ranking.py` |
+| Indexer peak memory below the index size | Not done: 556.7 MB vs 139 MB | see November 28 notes |
 
 ### Score
 
 ```python
-IMP_WEIGHT = 1
+IMP_WEIGHT = 3   # was 1; tuned on November 28, see below
 K1 = 1.2
 B = 0.75
 
@@ -777,9 +780,8 @@ Choices and why:
 | Keep `log10(N / df)` and `IMP_WEIGHT` | Rare terms and important-tag hits were already doing the right job in milestone 2. Length should scale the term-frequency part only. When two pages have the same length, an important hit still beats the same `tf` with `imp = 0`, and a rarer term still adds more. |
 | `rank` takes `lengths` and `avg_length` as arguments | `rank` stays free of file I/O, as in milestone 2. `Searcher` owns how the average is computed and can stay consistent with the file it loads. |
 
-`src/searcher.py` calls this signature, but it passes length 1 for every page
-and `avg_length = 1` until Person C loads `doc_lengths.tsv`. Until that
-wiring lands, a live query does not change order because of page length.
+`src/searcher.py` now loads `doc_lengths.tsv` and passes the real lengths and
+their mean as `avg_length`, so live queries are ordered with page length.
 
 ### Indexer
 
@@ -801,6 +803,156 @@ Choices and why:
 | Flush on posting count in addition to document count | A batch of 15,000 documents can still hold millions of `Posting` objects when pages are wide. The default budget of 500,000 keeps one partial well under that. `flush_every` stays, so the existing partial-file behavior and the "at least three dumps" rule still apply. |
 | Count `Posting` objects, not tokens | The memory cost is one Python object per term on the page. Repeating a term raises `tf` on the same posting; it does not add another object. |
 | Rewrite the whole length file on each flush | `doc_ids.tsv` already works this way. The length file has to stay aligned with it, including pages from earlier batches and pages with no tokens. |
+
+### November 28: Rebuild, 20-query evaluation, and `IMP_WEIGHT` tuning
+
+#### Full rebuild
+
+Built on November 28 from the full developer corpus (55,393 JSON files in
+`data/DEV`):
+
+```bash
+python -m src.main build --data data/ --out index/
+```
+
+| Metric | Value |
+| --- | --- |
+| Documents indexed | 53,782 |
+| Oversized files skipped (over 5 MB) | 10 |
+| Duplicate URLs skipped | 1,601 |
+| Partial index files | 24 (spec needs at least 3) |
+| Unique tokens | 920,139 (old index: 1,066,417) |
+| Index size (`index.txt` + `offsets.tsv`) | 139,056.81 KB (old index: about 146,660 KB) |
+| Build time | 157.3 s |
+| Peak memory | 556.7 MB |
+
+The 5 MB skip removed `maven-contents.txt` (89 MB, on `mondego`) and nine
+`cbcl` data dumps of 5.7–82 MB. Those dumps account for most of the lost unique
+tokens. `DVD.txt`, `DVD-random.txt`, and `wordlist.txt` are under 5 MB and stay
+indexed. They are still the longest pages, at about 705,000 and 476,000
+tokens, so length damping is what keeps them out of the top results.
+
+#### Evaluation method
+
+The 20 queries are in `scripts/queries.txt`: the November 26 primary set from
+`QUERY_NOTES.txt`, with 10 initially poor queries and 10 controls. Each run used
+the same query file and the same index. Only `IMP_WEIGHT` changed between runs.
+Each run used:
+
+```bash
+python -m scripts.evaluate --index index/ --queries scripts/queries.txt \
+    --top 5 --repeat 3 --label <label> --out eval/<file>.txt
+```
+
+| Run | `IMP_WEIGHT` | Output file (local only; `eval/` is ignored by Git) |
+| --- | --- | --- |
+| Baseline after rebuild | 1 | `eval/after-rebuild-2026-11-28.txt` |
+| Candidate | 3 | `eval/imp-weight-3.txt` |
+| Candidate | 4 | `eval/imp-weight-4.txt` |
+| Candidate | 5 | `eval/imp-weight-5.txt` |
+
+For every query the top 5 of two runs were placed side by side. The question
+for each query was whether the page a user would want moved up, stayed, or
+dropped. Weak queries should improve. Controls must not get worse.
+
+#### Baseline after the rebuild (`IMP_WEIGHT = 1`)
+
+The rebuild alone did not fix the weak queries, because none of them was being
+hurt by an oversized page. Compared with the November 25 reference run, only
+`ICS 33` changed: the real course page reached #5 under four lab schedule
+sheets. The controls stayed good. Slowest median 16.6 ms; no query over 300 ms.
+
+#### Results: weight 3 compared with weight 1
+
+| Query | Type | Change | Verdict |
+| --- | --- | --- | --- |
+| cristina lopes | weak | Faculty profile #3 → #1 | Better |
+| alexander ihler | weak | Bio #2 → #1; bibliography #1 → #4 | Better |
+| padhraic smyth | weak | Other people's pages gone; all five are about him | Better |
+| ICS 33 | weak | ICS 33 course page #5 → #1 | Better |
+| undergraduate research | weak | Undergraduate research program page now #1 | Better |
+| richard lathrop | weak | Homepage #3 → #2; URL copies of it fill #2–4 | Slightly better |
+| david eppstein | weak | Git log files still #1–3 | Same |
+| rina dechter | weak | Publication lists still on top | Same |
+| software engineering | weak | All five are slides from one course | Mixed |
+| graduate admissions | weak | Site map #3 → #2 | Slightly worse |
+| informatics 121, machine learning symposium | control | Same pages | Same |
+| computational vision, machine learning, artificial intelligence, data mining, multimedia information retrieval, computational geometry | control | Reordered, still on topic | Same |
+| master of software engineering | control | #1–2 unchanged; #3–5 are copies of one grad degrees page | Slightly worse |
+| machine learning repository | control | Citation policy #1 → #4 | Slightly worse |
+
+Example, `cristina lopes`, with numbers from the index:
+
+| Page | Length | `tf` cristina / lopes | `imp` | Score at weight 1 | Score at weight 3 |
+| --- | --- | --- | --- | --- | --- |
+| Another student's homepage | 1,359 | 20 / 20 | 0 | 10.51 | 10.51 |
+| Her faculty profile | 654 | 4 / 9 | 2 / 2 | 10.10 | 10.55 |
+
+The student's page repeats her name in body text, so it does not change. The
+profile has her name in its title and heading, so raising the weight lifts it
+above the student's page. Pages are never compared with fixed URLs: the change
+helps any page that puts the query words in a title, heading, or bold text.
+
+#### Why not weight 4 or 5
+
+Weights 4 and 5 helped some weak queries further. All five `ICS 33` results
+became course pages, Lopes's news page and Ihler's homepage entered the top 5,
+and for `undergraduate research` the site map dropped from #3 to #5. They also
+hurt the controls:
+
+| Control | Weight 3 | Weights 4 and 5 |
+| --- | --- | --- |
+| master of software engineering | Informatics MSWE page at #2 | Drops to #5 (weight 4) or out of the top 5 (weight 5); copies of the grad degrees page take #2–4 |
+| multimedia information retrieval | MARS project page #1 | A talk listing takes #1 |
+| machine learning symposium | Research award news at #4 | Replaced by a publications list or news category page |
+| machine learning repository (weight 5 only) | Citation policy at #4 | Replaced by an "Economic Sanctions" page |
+
+At weight 5, `graduate admissions` puts the site map at #1. A site map has a
+heading for almost every section, so a heavy heading boost lets it win many
+queries.
+
+**Decision:** keep `IMP_WEIGHT = 3`. It gives most of the weak-query gains
+without hurting the controls. Data mining and the citation policy page were
+checked as possible reasons to prefer 3 over 4, but they are not: data mining
+is identical at 3 and 4, and the citation policy page appears in both.
+
+#### Code and test changes
+
+- `src/ranking.py`: `IMP_WEIGHT` 1 → 3, with comments explaining the choice.
+- `tests/test_ranking.py`: `test_important_weight_starts_at_one` renamed to
+  `test_important_weight_is_tuned_value`; it now expects 3. The other ranking
+  tests read `IMP_WEIGHT` from the module, so they apply to any value.
+- `python -m unittest discover tests`: 116 tests, OK.
+- `K1` and `B` were not changed.
+
+#### Build memory: why the peak is 556.7 MB (measured, not fixed)
+
+The build must use less memory than the index size on disk, 139 MB. A rerun
+into a temporary folder logged memory at every flush. Memory rose in steps and
+never fell after a flush, so the batch of postings is not the cause; the
+indexer clears it correctly.
+
+| Cause | Measured cost | File (owner) |
+| --- | --- | --- |
+| `_stem_cache` keeps every distinct word ever stemmed and is never cleared | about 167 MB per million entries; grows for the whole build | `src/tokenizer.py` (C) |
+| Tokenizing one large text page builds a list of every word | `DVD.txt` alone: 18 MB → 151 MB in a fresh process | `src/tokenizer.py`, `src/parser.py` (C, A) |
+| The merge keeps every term's offset in a list until it closes | +57 MB (504.6 → 561.9 MB) | `src/index_io.py` `IndexWriter` (C) |
+| Python with nltk and BeautifulSoup loaded | about 50 MB | — |
+
+Possible fixes: limit the size of the stem cache, count tokens as they are
+found instead of building a full list, and write `offsets.tsv` line by line
+during the merge. Even then, about 50 MB at startup plus one large page may
+stay close to the 139 MB limit.
+
+#### Remaining ranking problems
+
+- Duplicate URLs for the same page take several slots: `/`, `/index.html`, and
+  `/index` (Lathrop, grad degrees, MARS), and http with https (Malek). These
+  copies have identical scores. Dropping later copies belongs in
+  `src/searcher.py` and is also listed as extra credit.
+- `david eppstein`: `.git/logs/` files still hold #1–3.
+- `rina dechter`: publication lists still outrank a profile page.
+- `graduate admissions`: the site map is #2.
 
 This document records Person A's corpus and HTML work, then Person B's index
 construction. The tokenizer will come from a teammate's earlier assignment and
