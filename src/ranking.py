@@ -20,7 +20,7 @@ from .posting import Posting
 
 # An important-tag occurrence is already inside tf. Adding it again makes
 # that hit count twice.
-IMP_WEIGHT = 1
+IMP_WEIGHT = 3
 
 # BM25-style saturation (K1) and length damping (B). B below 1 keeps a
 # one-token page from beating a normal page that actually uses the term.
