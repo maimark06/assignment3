@@ -1,6 +1,7 @@
 """Check how corpus loading and HTML parsing work together."""
 
 import json
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import ModuleType
@@ -23,8 +24,8 @@ class PipelineTests(unittest.TestCase):
             "encoding": "utf-8",
         }
         tokenizer = ModuleType("src.tokenizer")
-        tokenizer.tokenize = Mock(
-            side_effect=[["run", "run", "dog", "dog"], ["run", "dog"]]
+        tokenizer.count_tokens = Mock(
+            side_effect=[Counter(run=2, dog=2), Counter(run=1, dog=1)]
         )
 
         with TemporaryDirectory() as directory:
@@ -42,6 +43,6 @@ class PipelineTests(unittest.TestCase):
             results,
             [(0, "https://example.com/page", {"run": (2, 1), "dog": (2, 1)})],
         )
-        self.assertEqual(tokenizer.tokenize.call_count, 2)
-        tokenizer.tokenize.assert_any_call("Running runs dog dog")
-        tokenizer.tokenize.assert_any_call("Running dog")
+        self.assertEqual(tokenizer.count_tokens.call_count, 2)
+        tokenizer.count_tokens.assert_any_call("Running runs dog dog")
+        tokenizer.count_tokens.assert_any_call("Running dog")

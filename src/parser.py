@@ -1,7 +1,5 @@
 """Extract page text and important text before tokenization."""
 
-from collections import Counter
-
 from bs4 import BeautifulSoup, CData, NavigableString
 
 
@@ -35,7 +33,11 @@ def extract_text(html: str) -> tuple[str, str]:
         if any(parent.name in IMPORTANT_TAGS for parent in node.parents):
             important_parts.append(text)
 
-    return " ".join(text_parts), " ".join(important_parts)
+    result = " ".join(text_parts), " ".join(important_parts)
+    # Drop the parse tree now. Otherwise it stays alive until the next
+    # collection, and a multi-megabyte page keeps that memory through indexing.
+    soup.decompose()
+    return result
 
 
 def extract_tokens(html: str) -> dict[str, tuple[int, int]]:
@@ -46,11 +48,11 @@ def extract_tokens(html: str) -> dict[str, tuple[int, int]]:
     words. Important occurrences are included in the total frequency.
     """
     # Import here so extract_text remains usable before tokenizer integration.
-    from .tokenizer import tokenize
+    from .tokenizer import count_tokens
 
     text, important_text = extract_text(html)
-    total_counts = Counter(tokenize(text))
-    important_counts = Counter(tokenize(important_text))
+    total_counts = count_tokens(text)
+    important_counts = count_tokens(important_text)
 
     return {
         token: (frequency, important_counts[token])

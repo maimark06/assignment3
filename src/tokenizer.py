@@ -18,6 +18,7 @@ terms match the indexed terms.
 """
 
 import re
+from collections import Counter
 
 from nltk.stem import PorterStemmer
 
@@ -28,7 +29,10 @@ TOKEN_RE = re.compile(r"[a-z0-9]+")
 _stemmer = PorterStemmer()
 
 # Stemming is the slow part, and the same words repeat across ~56k pages,
-# so remember each word's stem the first time it is computed.
+# so remember each word's stem the first time it is computed. The cache is
+# cleared when it fills: common words come back within the next page, and
+# one-off words (ids, typos) do not stay in memory for the whole build.
+MAX_STEM_CACHE = 100_000
 _stem_cache: dict[str, str] = {}
 
 
@@ -36,6 +40,8 @@ def stem(word: str) -> str:
     """Return the Porter stem of an already-lowercased word, using the cache."""
     stemmed = _stem_cache.get(word)
     if stemmed is None:
+        if len(_stem_cache) >= MAX_STEM_CACHE:
+            _stem_cache.clear()
         stemmed = _stemmer.stem(word)
         _stem_cache[word] = stemmed
     return stemmed
@@ -50,3 +56,18 @@ def tokenize(text: str) -> list[str]:
         return []
     words = TOKEN_RE.findall(text.lower())
     return [stem(word) for word in words]
+
+
+def count_tokens(text: str) -> Counter:
+    """Count stemmed tokens without building a list of every word.
+
+    Same tokens as tokenize(), including duplicates in the counts. Used while
+    indexing so a huge page never becomes a list of hundreds of thousands of
+    strings. Queries still use tokenize().
+    """
+    counts: Counter = Counter()
+    if not text:
+        return counts
+    for match in TOKEN_RE.finditer(text.lower()):
+        counts[stem(match.group())] += 1
+    return counts

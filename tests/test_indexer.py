@@ -15,6 +15,17 @@ from src.posting import Posting, format_line, parse_line
 
 
 class InMemoryIndexTests(unittest.TestCase):
+    def test_posting_does_not_carry_a_per_instance_dict(self):
+        """Postings are slotted so a batch of them stays small."""
+        posting = Posting(doc_id=1, tf=2, imp=0)
+        self.assertFalse(hasattr(posting, "__dict__"))
+
+    def test_default_posting_budget_limits_one_batch(self):
+        from src.indexer import DEFAULT_FLUSH_POSTINGS
+
+        self.assertEqual(DEFAULT_FLUSH_POSTINGS, 200_000)
+        self.assertEqual(Indexer("unused-output").flush_postings, 200_000)
+
     def test_add_document_stores_postings_without_adding_importance_to_tf(self):
         """Each token becomes one posting; tf already includes important hits."""
         indexer = Indexer("unused-output")

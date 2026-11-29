@@ -5,10 +5,10 @@ from pathlib import Path
 from .corpus import Document
 from .posting import Posting, format_line
 
-# A batch stops growing once it holds this many Posting objects, so one
-# partial cannot keep millions of postings in RAM. Document flushes still
-# apply through flush_every.
-DEFAULT_FLUSH_POSTINGS = 500_000
+# A batch stops growing once it holds this many Posting objects. A smaller
+# batch lowers the build's peak memory. Document flushes still apply
+# through flush_every, and the full corpus still produces well over 3 partials.
+DEFAULT_FLUSH_POSTINGS = 200_000
 
 
 class Indexer:
@@ -78,14 +78,11 @@ class Indexer:
             partials = self.out_dir / "partials"
             partials.mkdir(parents=True, exist_ok=True)
             path = partials / f"partial-{self._flush_count:03d}.txt"
-            text = "".join(
-                format_line(
-                    term,
-                    sorted(self._index[term], key=lambda posting: posting.doc_id),
-                )
-                for term in sorted(self._index)
-            )
-            path.write_text(text, encoding="utf-8")
+            # Write one line at a time so the partial is not also one giant string.
+            with path.open("w", encoding="utf-8", newline="\n") as out:
+                for term in sorted(self._index):
+                    postings = sorted(self._index[term], key=lambda posting: posting.doc_id)
+                    out.write(format_line(term, postings))
             self._partial_paths.append(path)
             wrote_partial = True
 

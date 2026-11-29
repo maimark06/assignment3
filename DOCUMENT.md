@@ -741,7 +741,7 @@ and Person C's `Searcher` is expected to pass those lengths in.
 | Load lengths inside `Searcher` | Done (Person C) | `src/searcher.py` |
 | Full rebuild with the 5 MB skip and posting flush | Done (November 28) | `index/` (not in Git) |
 | Tune `IMP_WEIGHT` with the 20-query evaluation | Done: 1 → 3 (November 28) | `src/ranking.py` |
-| Indexer peak memory below the index size | Not done: 556.7 MB vs 139 MB | see November 28 notes |
+| Indexer peak memory below the index size | Not met: 292.8 MB after the fixes, limit 139 MB | see November 28 notes |
 
 ### Score
 
@@ -925,24 +925,41 @@ is identical at 3 and 4, and the citation policy page appears in both.
 - `python -m unittest discover tests`: 116 tests, OK.
 - `K1` and `B` were not changed.
 
-#### Build memory: why the peak is 556.7 MB (measured, not fixed)
+#### Build memory: fixes, then a second measurement
 
-The build must use less memory than the index size on disk, 139 MB. A rerun
-into a temporary folder logged memory at every flush. Memory rose in steps and
-never fell after a flush, so the batch of postings is not the cause; the
-indexer clears it correctly.
+The build must use less memory than the index size on disk, about 139 MB.
+The first full build peaked at 556.7 MB. A profiled rerun showed the memory
+was not the posting batch: it climbed and did not fall after a flush.
 
-| Cause | Measured cost | File (owner) |
+| Cause | Measured cost | What changed |
 | --- | --- | --- |
-| `_stem_cache` keeps every distinct word ever stemmed and is never cleared | about 167 MB per million entries; grows for the whole build | `src/tokenizer.py` (C) |
-| Tokenizing one large text page builds a list of every word | `DVD.txt` alone: 18 MB → 151 MB in a fresh process | `src/tokenizer.py`, `src/parser.py` (C, A) |
-| The merge keeps every term's offset in a list until it closes | +57 MB (504.6 → 561.9 MB) | `src/index_io.py` `IndexWriter` (C) |
-| Python with nltk and BeautifulSoup loaded | about 50 MB | — |
+| `_stem_cache` kept every distinct word for the whole build | about 167 MB per million entries | `src/tokenizer.py`: the cache is cleared at 100,000 entries. Stems stay the same; common words are cached again on the next page. |
+| Tokenizing a large page built a list of every word | `DVD.txt`: 18 MB → 151 MB | `count_tokens` counts each word as it is found. `extract_tokens` uses it. `tokenize` is unchanged and still serves queries. The parse tree is dropped with `soup.decompose()`. |
+| The merge kept every term's offset in a list | +57 MB at the end of the merge | `IndexWriter` appends each offset to `offsets.tsv.tmp` and renames it to `offsets.tsv` only on a clean close. `abort()` deletes the temp file. |
+| One batch held 500,000 `Posting` objects, and flushing built that batch again as one string | a 500,000-posting batch was about 76 MB | Batch limit is 200,000. `Posting` uses `__slots__`. Partials are written one line at a time. |
 
-Possible fixes: limit the size of the stem cache, count tokens as they are
-found instead of building a full list, and write `offsets.tsv` line by line
-during the merge. Even then, about 50 MB at startup plus one large page may
-stay close to the 139 MB limit.
+Second full build, same corpus, after these changes:
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Peak memory | 556.7 MB | 292.8 MB |
+| Documents indexed | 53,782 | 53,782 |
+| Unique tokens | 920,139 | 920,139 |
+| Index size | 139,056.81 KB | 139,056.81 KB |
+| Partial files | 24 | 58 |
+| Build time | 157.3 s | 160.7 s |
+
+`index.txt`, `offsets.tsv`, `doc_ids.tsv`, and `doc_lengths.tsv` are
+byte-for-byte the same as the build from earlier on November 28, so ranking
+does not change. `python -m unittest discover tests`: 122 tests, OK.
+
+292.8 MB is still above 139 MB. A parse-only run, with no index kept, already
+climbed past 170 MB while reading the `cbcl` data pages (gene tables, `.npy`
+dumps, voila HTML). Those pages are under the 5 MB file limit, so they are
+parsed, and each one allocates a large set of strings that the process does
+not give back. Smaller posting batches cannot remove that. Getting under 139 MB
+means not parsing those dumps. That changes which pages are indexed, so it
+was not done here.
 
 #### Remaining ranking problems
 

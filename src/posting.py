@@ -1,19 +1,29 @@
 """One document's counts for a single indexed term, and its text line format."""
 
-from dataclasses import dataclass
 
-
-@dataclass
 class Posting:
     """Term frequency and important-tag frequency for one document.
 
     tf is the total number of occurrences. It already includes occurrences
     inside important tags, so imp must not be added to tf again.
+
+    __slots__ keeps a batch of these from also carrying a per-object dict.
     """
 
-    doc_id: int
-    tf: int
-    imp: int
+    __slots__ = ("doc_id", "tf", "imp")
+
+    def __init__(self, doc_id: int, tf: int, imp: int) -> None:
+        self.doc_id = doc_id
+        self.tf = tf
+        self.imp = imp
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Posting):
+            return NotImplemented
+        return (self.doc_id, self.tf, self.imp) == (other.doc_id, other.tf, other.imp)
+
+    def __repr__(self) -> str:
+        return f"Posting(doc_id={self.doc_id}, tf={self.tf}, imp={self.imp})"
 
 
 def format_line(term: str, postings: list[Posting]) -> str:

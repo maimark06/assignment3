@@ -80,6 +80,19 @@ class IndexWriterTests(unittest.TestCase):
                     writer.write_line(bad)
             writer.abort()
 
+    def test_offsets_are_not_all_held_in_memory(self):
+        """Offset rows go to disk as terms are written, not into one big list."""
+        with TemporaryDirectory() as tmp:
+            writer = IndexWriter(tmp)
+            try:
+                for number in range(20):
+                    writer.write(f"t{number:02d}", [Posting(0, 1, 0)])
+                held = getattr(writer, "_offsets", [])
+                self.assertLessEqual(len(held), 1)
+                self.assertEqual(writer.term_count, 20)
+            finally:
+                writer.abort()
+
     def test_no_offset_table_when_build_fails(self):
         """A crash inside the with-block must not leave a complete-looking index."""
         with TemporaryDirectory() as tmp:
@@ -88,6 +101,7 @@ class IndexWriterTests(unittest.TestCase):
                     writer.write("alpha", [Posting(0, 1, 0)])
                     raise RuntimeError("merge failed")
             self.assertFalse((Path(tmp) / OFFSETS_FILE).exists())
+            self.assertFalse((Path(tmp) / (OFFSETS_FILE + ".tmp")).exists())
 
 
 class IndexReaderTests(unittest.TestCase):

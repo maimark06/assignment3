@@ -56,8 +56,10 @@ class IndexWriter:
             writer.write("apple", [Posting(0, 2, 1)])
             writer.write_line("banana\\t3:1:0\\n")
 
-    The offset table is written only when the block exits without an error,
-    so a crashed build never leaves an offsets file that looks complete.
+    Each offset row is appended to a temporary file as the term is written,
+    so the merge does not keep every term in a list. That file is renamed to
+    offsets.tsv only when the block exits without an error, so a crashed
+    build never leaves an offsets file that looks complete.
     """
 
     def __init__(self, index_dir: PathLike) -> None:
@@ -66,8 +68,10 @@ class IndexWriter:
         # Binary mode so the offsets we record are exact byte positions,
         # which is what seek() needs (character counts differ for non-ASCII).
         self._file = open(self.index_dir / INDEX_FILE, "wb")
-        self._offsets: list[tuple[str, int]] = []
+        self._offsets_tmp = self.index_dir / (OFFSETS_FILE + ".tmp")
+        self._offsets_file = open(self._offsets_tmp, "w", encoding="utf-8", newline="\n")
         self._position = 0  # byte offset where the next line will start
+        self._term_count = 0
         self._last_term: Optional[str] = None
         self._closed = False
 
@@ -96,28 +100,32 @@ class IndexWriter:
 
         data = line.encode("utf-8")
         self._file.write(data)
-        self._offsets.append((term, self._position))
+        self._offsets_file.write(f"{term}\t{self._position}\n")
         self._position += len(data)
+        self._term_count += 1
         self._last_term = term
 
     @property
     def term_count(self) -> int:
         """Number of terms written so far (the unique-token count when done)."""
-        return len(self._offsets)
+        return self._term_count
 
     def close(self) -> None:
-        """Finish index.txt and write offsets.tsv next to it."""
+        """Finish index.txt and publish the offset table written alongside it."""
         if self._closed:
             return
         self._file.close()
+        self._offsets_file.close()
         self._closed = True
-        write_offsets(self.index_dir, self._offsets)
+        self._offsets_tmp.replace(self.index_dir / OFFSETS_FILE)
 
     def abort(self) -> None:
-        """Close index.txt without writing an offset table (used on errors)."""
+        """Close index.txt and drop the unfinished offset table (used on errors)."""
         if not self._closed:
             self._file.close()
+            self._offsets_file.close()
             self._closed = True
+            self._offsets_tmp.unlink(missing_ok=True)
 
     def __enter__(self) -> "IndexWriter":
         return self
@@ -127,14 +135,6 @@ class IndexWriter:
             self.close()
         else:
             self.abort()
-
-
-def write_offsets(index_dir: PathLike, offsets: list[tuple[str, int]]) -> None:
-    """Write the term-offset table as term<TAB>offset lines, in term order."""
-    path = Path(index_dir) / OFFSETS_FILE
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        for term, offset in offsets:
-            f.write(f"{term}\t{offset}\n")
 
 
 def load_offsets(index_dir: PathLike) -> dict[str, int]:
