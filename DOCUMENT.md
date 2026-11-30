@@ -728,9 +728,9 @@ are at ranks 2 and 3. The weaknesses below explain the results above them.
 
 ## Milestone 3 — Person B: Lengths and damped ranking
 
-Updated November 24, 2026. Person B still owns `rank` and the indexer.
+Updated November 29, 2026. Person B still owns `rank` and the indexer.
 `rank` does not open index files. The build writes one length per document,
-and Person C's `Searcher` is expected to pass those lengths in.
+and Person C's `Searcher` passes those lengths in.
 
 | Task | Status | Location |
 | --- | --- | --- |
@@ -742,6 +742,9 @@ and Person C's `Searcher` is expected to pass those lengths in.
 | Full rebuild with the 5 MB skip and posting flush | Done (November 28) | `index/` (not in Git) |
 | Tune `IMP_WEIGHT` with the 20-query evaluation | Done: 1 → 3 (November 28) | `src/ranking.py` |
 | Indexer peak memory below the index size | Not met: 292.8 MB after the fixes, limit 139 MB | see November 28 notes |
+| `TEST.txt` | Done (November 29) | `TEST.txt` |
+| `README.txt` | Done (November 29) | `README.txt` |
+| Submission zip | Done (November 29) | `../submission/assignment3-ms3.zip` |
 
 ### Score
 
@@ -970,6 +973,28 @@ was not done here.
 - `david eppstein`: `.git/logs/` files still hold #1–3.
 - `rina dechter`: publication lists still outrank a profile page.
 - `graduate admissions`: the site map is #2.
+
+### November 29: TEST.txt, README.txt, and the submission zip
+
+`TEST.txt` is the required plain-text evaluation writeup. It lists the same
+20 queries as `scripts/queries.txt`, says which 10 started poorly and why,
+and records the weight-3 result for each one. It also says why weights 4 and
+5 were rejected, and that the slowest of the 20 queries had a median of
+16.2 ms. The common-word check (`of the and`) peaked at 54.7 ms. No query
+exceeded 300 ms. Search peak memory on that index was 94.3 MB.
+
+`README.txt` is the required plain-text instructions. It covers setup,
+unzipping `developer.zip`, building with the 5 MB skip and the 200,000
+posting flush, printing stats, and running a search. The search section
+describes the current ranker: AND matches first, partial fill-in when fewer
+than `--top` pages contain every term, damped length, and `IMP_WEIGHT = 3`.
+The old `README.md` still describes milestone 2 and is not the submission file.
+
+The zip is `../submission/assignment3-ms3.zip` (1.0 MB). It contains the
+program, tests, `requirements.txt`, `README.txt`, `TEST.txt`, and `.git`.
+It does not contain `index/`, `data/`, `eval/`, or `.venv/`. The teaching
+assistants rebuild the index. Uploading the zip to Canvas, and the in-person
+demo, are still left.
 
 This document records Person A's corpus and HTML work, then Person B's index
 construction. The tokenizer will come from a teammate's earlier assignment and
