@@ -1,0 +1,144 @@
+CS 121 Assignment 3, Milestone 3
+Team: Huy Tran, Minh Mai, Yilin Shen
+
+Evaluation
+----------
+Twenty queries, listed in scripts/queries.txt. Ten started poorly on the
+uploaded index (November 25) and again after the November 28 rebuild. Ten
+are controls that already returned useful pages and must not get worse.
+
+Each query was run for the top 5, three times, with
+scripts/evaluate.py. "Matches" means pages that contain every query term.
+The same index was used for every weight: 53,782 documents, 920,139 terms,
+index.txt + offsets.tsv = 135.8 MB. Only IMP_WEIGHT changed between runs.
+A result is better when the page a user would want moves up, and worse
+when it drops or a control stops being on topic.
+
+What changed
+------------
+Length is part of the score. Each page is compared with the average page
+length (doc_lengths.tsv). A longer page gets less credit for repeating a
+word, and the credit levels off, so a long dump cannot win just by
+repeating a term. This replaced dividing the whole score by length, which
+let tiny pages win.
+
+Files larger than 5 MB are skipped before they are parsed. That removed
+maven-contents.txt and nine other data dumps. DVD.txt, DVD-random.txt, and
+wordlist.txt are under 5 MB, so they stay in the index. The rebuild alone
+did not fix the weak queries below, because none of them was being beaten
+by one of those oversized files.
+
+Words in the title, a heading, or bold text count more. tf already includes
+those occurrences, and IMP_WEIGHT adds them again. We compared weights 1,
+3, 4, and 5 on these 20 queries. Weight 3 is the one we kept. Weights 4
+and 5 improved some weak queries further (ICS 33 became five course pages),
+but they hurt controls: the Informatics MSWE page fell, a talk listing
+passed the MARS project page, and at weight 5 the site map became the
+first result for "graduate admissions". A heavier boost lets a page made
+of headings beat a page that is actually about the query.
+
+If fewer than five pages contain every query term, the remaining slots are
+filled from pages that contain the most of the terms. None of these 20
+queries needed that fill-in; each had more than five AND matches.
+
+On this index the slowest of the 20 queries had a median of 16.2 ms
+("master of software engineering"). A separate check of common-word
+queries peaked at 54.7 ms ("of the and"). No query exceeded 300 ms.
+Search peak memory was 94.3 MB, below the index.
+
+Initially poor queries
+----------------------
+cristina lopes
+  Started poor: another student's homepage was first and her faculty
+  profile was third. With IMP_WEIGHT 3 her profile is first. The other
+  page only repeats her name in the body, so its score did not change.
+
+alexander ihler
+  Started poor: his bibliography was first and his bio was second.
+  His bio is now first and the bibliography is fourth.
+
+padhraic smyth
+  Started poor: other people's research pages were first and second.
+  Those pages are gone. The top five are now news and lab pages about him.
+  A direct faculty profile is still not in the top five.
+
+david eppstein
+  Started poor: three Git log files were first, and his profile was fifth.
+  Unchanged. The Git logs are still first through third. The important-text
+  boost does not move them, because those files are not long HTML pages.
+
+richard lathrop
+  Started poor: a students page and a karate page were above his homepage.
+  Slightly better: the homepage moved from third to second. Copies of that
+  same page (/ , /index.html, and /index) then fill the next slots.
+
+rina dechter
+  Started poor: publication lists, including another person's, filled the
+  top five. Unchanged. Lists that repeat her name still outrank a profile.
+
+ICS 33
+  Started poor: four lab-schedule sheets were above the course page.
+  The course page is now first. Lab schedules still occupy ranks 3 to 5.
+  At weight 5 all five were course pages, but that weight hurt the controls,
+  so it was not kept.
+
+software engineering
+  Started poor: the same teaching page appeared twice (http and https),
+  ahead of a program overview. Mixed: the top five are now slides from one
+  introductory software engineering course. They are on topic, but they are
+  not an overview, and they are several slides from the same deck.
+
+graduate admissions
+  Started poor: a student handbook was first and a site map was third,
+  ahead of admissions pages. Slightly worse at weight 3: the site map moved
+  from third to second. The handbook is still first.
+
+undergraduate research
+  Started poor: an award story, a site map, and an alumni page led the
+  results. An undergraduate research program page is now first.
+
+Controls
+--------
+master of software engineering
+  The program homepage stays first and the Informatics MSWE page stays
+  second. Ranks 3 to 5 became three copies of one graduate-degrees page.
+
+informatics 121
+  Unchanged: a teaching page, then four Informatics 121 course pages.
+
+computational vision
+  Still vision research, courses, and project pages. The order shifted.
+
+machine learning
+  Still class and workshop pages about machine learning. A class listing
+  that was first moved down, and a machine-learning workshop is first.
+
+artificial intelligence
+  Still AI course pages and AAAI-related pages.
+
+data mining
+  The data-mining topic page stays first. The rest are still course and
+  topic pages. This list was the same at weights 3 and 4.
+
+machine learning symposium
+  The symposium page stays first. The lower ranks are still related news
+  and course pages.
+
+multimedia information retrieval
+  The MARS project page stays first. URL variants of that page still take
+  more than one slot. At weight 5 a talk listing passed MARS, which is a
+  reason weight 5 was rejected.
+
+computational geometry
+  Still geometry teaching and reference pages, with the same page first.
+
+machine learning repository
+  Still repository pages. The citation-policy page moved from first to
+  fourth. The about page and the repository index remain in the top five.
+
+Still open
+----------
+Copies of one page under different URLs take several slots. Git metadata
+still leads "david eppstein". Publication lists still lead "rina dechter".
+The site map is still high for "graduate admissions". These are general
+ranking limits, not special cases hard-coded for the queries.
